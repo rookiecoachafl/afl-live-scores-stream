@@ -17,19 +17,25 @@
   <div class="container" id="games"></div>
 
   <script>
+    const PROXY = "https://corsproxy.io/";   // Reliable free proxy
+    const BASE = "https://api.squiggle.com.au/";
     const teams = {};
+
+    async function fetchWithProxy(url) {
+      const res = await fetch(PROXY + encodeURIComponent(BASE + url), {
+        headers: { 'User-Agent': 'AFL-OBS-Overlay/1.0 (rookiecoachafl@gmail.com)' }
+      });
+      if (!res.ok) throw new Error('Proxy error');
+      return res.json();
+    }
 
     async function loadTeams() {
       try {
-        const res = await fetch('https://api.squiggle.com.au/?q=teams', {
-          headers: { 'User-Agent': 'AFL-OBS-Overlay/1.0 (your.email@example.com)' }  // Squiggle likes this
-        });
-        const data = await res.json();
+        const data = await fetchWithProxy('?q=teams');
         data.teams.forEach(t => { teams[t.id] = t.name; });
         console.log('✅ Teams loaded:', Object.keys(teams).length);
       } catch (e) {
         console.error('❌ Teams failed', e);
-        document.getElementById('games').innerHTML = `<div class="error">Could not load teams. Using local server?</div>`;
       }
     }
 
@@ -48,33 +54,30 @@
 
     async function updateScores() {
       try {
-        const res = await fetch('https://api.squiggle.com.au/?q=games;year=2026;complete=!100', {
-          headers: { 'User-Agent': 'AFL-OBS-Overlay/1.0 (your.email@example.com)' }
-        });
-        const data = await res.json();
+        const data = await fetchWithProxy('?q=games;year=2026;complete=!100');
         const container = document.getElementById('games');
         if (!data.games?.length) {
           container.innerHTML = `<div class="no-games">No incomplete games right now.</div>`;
           return;
         }
         container.innerHTML = data.games.map(g => renderGame(g)).join('');
+        console.log(`✅ Updated ${data.games.length} games`);
       } catch (e) {
-        console.error('❌ Scores fetch failed', e);
-        document.getElementById('games').innerHTML = `<div class="error">Error loading scores.<br>Try http://localhost server or GitHub Pages.</div>`;
+        console.error('❌ Scores failed', e);
+        document.getElementById('games').innerHTML = `<div class="error">Proxy error. Try local server instead.</div>`;
       }
     }
 
     function startSSE() {
-      const evtSource = new EventSource('https://sse.squiggle.com.au/games');
-      evtSource.onmessage = () => updateScores();
-      evtSource.onerror = () => console.warn('SSE reconnecting...');
+      // SSE also needs proxy workaround - for now we poll more frequently
+      console.log('SSE proxy not supported - using polling fallback');
     }
 
     window.onload = async () => {
       await loadTeams();
       await updateScores();
       startSSE();
-      setInterval(updateScores, 30000);
+      setInterval(updateScores, 15000);  // Poll every 15s (good enough for most use)
     };
   </script>
 </body>
