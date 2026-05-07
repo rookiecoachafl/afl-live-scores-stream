@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>AFL Live Scores - OBS Overlay</title>
+  <style>
+    body { margin:0; background: rgba(0,0,0,0.85); color:#fff; font-family: Arial, Helvetica, sans-serif; overflow:hidden; }
+    .container { padding: 15px; display: flex; flex-direction: column; gap: 10px; }
+    .game { display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,0.1); padding: 10px 15px; border-radius: 8px; font-size: 1.1em; }
+    .team { font-weight: bold; width: 160px; }
+    .score { font-size: 1.5em; font-weight: bold; text-align: center; width: 90px; }
+    .details { font-size: 0.95em; color: #aaa; text-align: center; width: 140px; }
+    .no-games, .error { text-align: center; padding: 20px; color: #ccc; font-style: italic; }
+  </style>
+</head>
+<body>
+  <div class="container" id="games"></div>
+
+  <script>
+    const teams = {};
+
+    async function loadTeams() {
+      try {
+        const res = await fetch('https://api.squiggle.com.au/?q=teams', {
+          headers: { 'User-Agent': 'AFL-OBS-Overlay/1.0 (your.email@example.com)' }  // Squiggle likes this
+        });
+        const data = await res.json();
+        data.teams.forEach(t => { teams[t.id] = t.name; });
+        console.log('✅ Teams loaded:', Object.keys(teams).length);
+      } catch (e) {
+        console.error('❌ Teams failed', e);
+        document.getElementById('games').innerHTML = `<div class="error">Could not load teams. Using local server?</div>`;
+      }
+    }
+
+    function renderGame(game) {
+      const homeName = teams[game.hteamid] || `Team ${game.hteamid}`;
+      const awayName = teams[game.ateamid] || `Team ${game.ateamid}`;
+      return `
+        <div class="game">
+          <div class="team">${homeName}</div>
+          <div class="score">${game.hgoals||0}.${game.hbehinds||0} <span style="font-size:0.75em">(${game.hscore||0})</span></div>
+          <div class="details">${game.timestr || 'Upcoming'}<br>${game.complete||0}%</div>
+          <div class="score">${game.agoals||0}.${game.abehinds||0} <span style="font-size:0.75em">(${game.ascore||0})</span></div>
+          <div class="team" style="text-align:right">${awayName}</div>
+        </div>`;
+    }
+
+    async function updateScores() {
+      try {
+        const res = await fetch('https://api.squiggle.com.au/?q=games;year=2026;complete=!100', {
+          headers: { 'User-Agent': 'AFL-OBS-Overlay/1.0 (your.email@example.com)' }
+        });
+        const data = await res.json();
+        const container = document.getElementById('games');
+        if (!data.games?.length) {
+          container.innerHTML = `<div class="no-games">No incomplete games right now.</div>`;
+          return;
+        }
+        container.innerHTML = data.games.map(g => renderGame(g)).join('');
+      } catch (e) {
+        console.error('❌ Scores fetch failed', e);
+        document.getElementById('games').innerHTML = `<div class="error">Error loading scores.<br>Try http://localhost server or GitHub Pages.</div>`;
+      }
+    }
+
+    function startSSE() {
+      const evtSource = new EventSource('https://sse.squiggle.com.au/games');
+      evtSource.onmessage = () => updateScores();
+      evtSource.onerror = () => console.warn('SSE reconnecting...');
+    }
+
+    window.onload = async () => {
+      await loadTeams();
+      await updateScores();
+      startSSE();
+      setInterval(updateScores, 30000);
+    };
+  </script>
+</body>
+</html>
